@@ -23,6 +23,7 @@ from server.services.payment_service import PaymentService
 from server.services.refund_service import RefundService
 from server.services.email_service import EmailService
 from server.services.fulfillment_service import fulfillment_service
+from server.services.cart_service import available_shipping_options
 from server.email_config import BRAND_NAME, INTENDED_SENDER_ADDRESS, PLATFORM_ATTRIBUTION
 
 logger = logging.getLogger(__name__)
@@ -99,15 +100,15 @@ class OrderService:
             # Calculate totals with Decimal to preserve money precision.
             subtotal = sum((self._to_money_decimal(item.total_price) for item in cart.items), Decimal('0.00'))
 
-            # Prefer the shipping option sent from the frontend (the ShippingOption DB row
-            # is not populated in the current checkout flow).
-            if selected_shipping and selected_shipping.get('price') is not None:
-                shipping_cost = self._to_money_decimal(selected_shipping['price'])
-                shipping_method = selected_shipping.get('method_name')
-            else:
-                db_shipping = ShippingOption.query.filter_by(cart_id=cart.id).first()
-                shipping_cost = self._to_money_decimal(float(db_shipping.price) if db_shipping else 0)
-                shipping_method = db_shipping.method_name if db_shipping else None
+            # Shipping is priced server-side: the client only names which offered
+            # option it chose (by id); its price is ignored. No choice, or an
+            # unknown one, falls back to the first offered option so an order is
+            # never created with free shipping.
+            offered = available_shipping_options(shipping_address)
+            chosen_id = selected_shipping.get('id') if isinstance(selected_shipping, dict) else None
+            chosen = next((o for o in offered if o['id'] == chosen_id), offered[0])
+            shipping_cost = self._to_money_decimal(chosen['price'])
+            shipping_method = chosen['method_name']
 
             tax_amount = self._to_money_decimal(self._calculate_tax(float(subtotal), cart.store_code))
             total_amount = self._to_money_decimal(subtotal + shipping_cost + tax_amount)

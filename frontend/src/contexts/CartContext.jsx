@@ -42,25 +42,47 @@ function cartReducer(state, action) {
       return { ...state, loading: action.payload };
     
     case CART_ACTIONS.SET_CART:
-      return { ...state, cart: action.payload, error: null };
+      // The server cart carries no shipping choice; keep the one the customer picked.
+      return {
+        ...state,
+        cart: state.selectedShipping
+          ? { ...action.payload, shipping_cost: state.selectedShipping.price }
+          : action.payload,
+        error: null
+      };
     
     case CART_ACTIONS.SET_ERROR:
       return { ...state, error: action.payload, loading: false };
     
     case CART_ACTIONS.ADD_ITEM:
       return { ...state, cart: action.payload };
-    
+
     case CART_ACTIONS.UPDATE_QUANTITY:
       return { ...state, cart: action.payload };
-    
+
     case CART_ACTIONS.REMOVE_ITEM:
       return { ...state, cart: action.payload };
-    
+
     case CART_ACTIONS.CLEAR_CART:
-      return { ...state, cart: initialState.cart };
-    
-    case CART_ACTIONS.SET_SHIPPING_OPTIONS:
-      return { ...state, shippingOptions: action.payload };
+      return {
+        ...state,
+        cart: initialState.cart,
+        shippingOptions: [],
+        selectedShipping: null
+      };
+
+    case CART_ACTIONS.SET_SHIPPING_OPTIONS: {
+      // Keep the customer's choice if it is still offered; otherwise default to the first option
+      // so shipping is never silently left at $0.
+      const options = action.payload || [];
+      const selected = options.find((o) => o.id === state.selectedShipping?.id) || options[0] || null;
+      return {
+        ...state,
+        shippingOptions: options,
+        selectedShipping: selected,
+        cart: { ...state.cart, shipping_cost: selected ? selected.price : 0 }
+      };
+    }
     
     case CART_ACTIONS.SET_SELECTED_SHIPPING:
       return {

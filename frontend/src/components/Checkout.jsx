@@ -301,6 +301,7 @@ export function Checkout() {
         return (
           <PaymentStep
             amountCents={Math.max(0, Math.round((Number(cartStats.total) || 0) * 100))}
+            selectedShipping={selectedShipping}
             checkoutData={checkoutData}
             onCreateOrder={handleCreateOrder}
             processing={processingOrder}
@@ -600,15 +601,39 @@ function ShippingBillingStep({ checkoutData, onInputChange, onSameAddressChange,
   );
 }
 
-function PaymentStep({ amountCents, checkoutData, onCreateOrder, processing }) {
+function PaymentStep({ amountCents, selectedShipping, checkoutData, onCreateOrder, processing }) {
   const amount = Number.isFinite(Number(amountCents)) ? Number(amountCents) : 0;
+  const { formatCartTotals } = useCartFormatting();
+  const totals = formatCartTotals();
 
   return (
     <Box>
       <Typography variant="h6" gutterBottom>
         Payment Information
       </Typography>
-      
+
+      <Stack spacing={0.5} sx={{ mb: 3 }}>
+        <Box display="flex" justifyContent="space-between">
+          <Typography variant="body2">Subtotal</Typography>
+          <Typography variant="body2">{totals.subtotal}</Typography>
+        </Box>
+        <Box display="flex" justifyContent="space-between">
+          <Typography variant="body2">
+            Shipping{selectedShipping ? ` (${selectedShipping.method_name})` : ''}
+          </Typography>
+          <Typography variant="body2">{totals.shipping}</Typography>
+        </Box>
+        <Box display="flex" justifyContent="space-between">
+          <Typography variant="body2">Tax</Typography>
+          <Typography variant="body2">{totals.tax}</Typography>
+        </Box>
+        <Divider sx={{ my: 1 }} />
+        <Box display="flex" justifyContent="space-between">
+          <Typography variant="subtitle1" fontWeight="bold">Total</Typography>
+          <Typography variant="subtitle1" fontWeight="bold">{totals.total}</Typography>
+        </Box>
+      </Stack>
+
       <SquarePaymentForm
         amount={amount} // Convert to cents
         onPaymentSuccess={onCreateOrder}

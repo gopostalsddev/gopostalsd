@@ -298,12 +298,16 @@ const ProductDetailPage = ({ product, onBack, categoryImage }) => {
 
   // Fetch product type image for fallback
   React.useEffect(() => {
+    // Clear first so the previous product's fallback image can never linger.
+    setProductTypeImage(null);
+    let cancelled = false;
+
     const fetchProductTypeImage = async () => {
       if (!product.type_id || product.type_id === 0) return;
-      
+
       try {
         const result = await fetchAllProductTypes();
-        if (result.success) {
+        if (!cancelled && result.success) {
           const productType = result.data.find(type => type.id === product.type_id);
           if (productType?.image) {
             setProductTypeImage(productType.image);
@@ -315,7 +319,8 @@ const ProductDetailPage = ({ product, onBack, categoryImage }) => {
     };
 
     fetchProductTypeImage();
-  }, [product.type_id]);
+    return () => { cancelled = true; };
+  }, [product.id, product.type_id]);
 
   const handleCustomDimensionChange = (dimension, value) => {
     const num = parseFloat(value) || '';

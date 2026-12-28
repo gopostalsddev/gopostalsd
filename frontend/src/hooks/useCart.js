@@ -9,6 +9,7 @@ export function useCartOperations() {
     cart,
     loading,
     error,
+    shippingOptions,
     selectedShipping,
     addToCart,
     updateQuantity,
@@ -185,6 +186,7 @@ export function useCartOperations() {
     cart,
     loading,
     error,
+    shippingOptions,
     selectedShipping,
 
     // Actions

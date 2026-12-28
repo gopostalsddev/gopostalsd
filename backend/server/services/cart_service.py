@@ -25,6 +25,27 @@ IS_DEVELOPMENT = os.getenv('ENVIRONMENT', 'development') in ['development', 'tes
 if IS_DEVELOPMENT:
     logger.debug("[CART_SERVICE] Module loaded")
 
+# Flat-rate shipping. The server is the only authority on shipping price: order
+# creation resolves the customer's choice against this list and never trusts a
+# client-supplied price.
+STANDARD_SHIPPING_OPTION = {
+    'id': 1,
+    'carrier_name': 'Standard',
+    'method_name': 'Standard Shipping',
+    'price': 5.00,
+    'shipping_days': 7,
+}
+
+
+def available_shipping_options(destination_address: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    destination_address = destination_address or {}
+    return [{
+        **STANDARD_SHIPPING_OPTION,
+        'destination_state': destination_address.get('state', ''),
+        'destination_zip': destination_address.get('zip', '') or destination_address.get('zip_code', ''),
+        'destination_country': destination_address.get('country', 'CA'),
+    }]
+
 
 class CartService:
     """
@@ -456,19 +477,9 @@ class CartService:
         Returns:
             Dict containing shipping options
         """
-        # Return constant shipping option for now
         return {
             'success': True,
-            'shipping_options': [{
-                'id': 1,
-                'carrier_name': 'Standard',
-                'method_name': 'Standard Shipping',
-                'price': 5.00,
-                'shipping_days': 7,
-                'destination_state': destination_address.get('state', ''),
-                'destination_zip': destination_address.get('zip', '') or destination_address.get('zip_code', ''),
-                'destination_country': destination_address.get('country', 'CA')
-            }]
+            'shipping_options': available_shipping_options(destination_address)
         }
     
     def _calculate_shipping_cost(self, cart: Cart) -> float:

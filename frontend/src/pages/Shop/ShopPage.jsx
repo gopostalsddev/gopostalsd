@@ -109,6 +109,7 @@ const ShopPage = () => {
             // If a product is selected, display product detail page
             <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress /></Box>}>
               <ProductDetailPage
+                key={selectedProduct.id}
                 product={selectedProduct}
                 onBack={handleBackToProducts}
                 categoryImage={selectedProductCategory?.image}

@@ -148,17 +148,6 @@ const ProfessionalFooter = () => {
             </Stack>
           </Grid>
 
-          {/* Store Hours */}
-          <Grid size={{ xs: 12, md: 3 }}>
-            <Typography variant="h6" gutterBottom fontWeight="bold">
-              Store Hours
-            </Typography>
-            <Stack spacing={0.5}>
-              <Typography variant="body2">Mon - Fri: 9:00 AM - 6:00 PM</Typography>
-              <Typography variant="body2">Saturday: 10:00 AM - 2:00 PM</Typography>
-              <Typography variant="body2">Sunday: Closed</Typography>
-            </Stack>
-          </Grid>
         </Grid>
 
         <Divider sx={{ my: 3, backgroundColor: 'rgba(255,255,255,0.2)' }} />
