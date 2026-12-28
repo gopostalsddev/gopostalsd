@@ -84,8 +84,7 @@ export function ShippingOptions() {
   };
 
   const handleShippingSelection = (event) => {
-    const selectedOptionId = parseInt(event.target.value);
-    const selectedOption = shippingOptions.find(option => option.id === selectedOptionId);
+    const selectedOption = shippingOptions.find(option => String(option.id) === event.target.value);
     setSelectedShipping(selectedOption);
   };
 
@@ -141,7 +140,7 @@ export function ShippingOptions() {
                             {option.method_name}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {option.carrier_name} • {option.shipping_days} business days
+                            {option.carrier_name} • {option.shipping_days == null ? 'delivery time varies' : `${option.shipping_days} days`}
                           </Typography>
                         </Box>
                         <Typography variant="h6" color="primary">

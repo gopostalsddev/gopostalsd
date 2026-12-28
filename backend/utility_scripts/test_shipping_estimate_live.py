@@ -23,7 +23,8 @@ args = parser.parse_args(sys.argv[1:])
 
 from server import create_server  # noqa: E402
 from server.models.pricing import ProductOption  # noqa: E402
-from server.services.cart_service import available_shipping_options  # noqa: E402
+from server.models.pricing import Cart, CartItem  # noqa: E402
+from server.services.shipping_quote_service import quote_cart_shipping  # noqa: E402
 
 URL = "http://127.0.0.1:5000/api/pricing/shipping/estimates"
 HEADERS = {"Content-Type": "application/json", "Origin": "https://uzimaprints.com"}
@@ -88,9 +89,25 @@ with app.app_context():
     for pid in pids:
         run(pid, first_options(pid), f"product {pid}", False)
 
-    print("\n== Checkout shipping options (server-side, unaffected by estimates) ==")
-    for opt in available_shipping_options({"country": "US"}):
-        print(f"  {opt.get('name') or opt.get('method_name')}: ${float(opt['price']):.2f}")
+    print("\n== Checkout quote: what a customer would actually be charged ==")
+    print("(built from unsaved in-memory carts; nothing is written to the database)")
+    checkout_failures = 0
+    for pid, opts in KNOWN_GOOD.items():
+        for dest_name, dest in DESTINATIONS.items():
+            cart = Cart(session_id="shipping-live-check")
+            cart.items = [CartItem(product_id=pid, product_name=f"product {pid}", quantity=1,
+                                   selected_options=[int(v) for v in opts.values()], option_key="check",
+                                   unit_price=1, total_price=1)]
+            address = {"country": dest["ShipCountry"], "state": dest["ShipState"],
+                       "zip_code": dest["ShipZip"], "city": "Test"}
+            quote = quote_cart_shipping(cart, address)
+            if quote["success"]:
+                shown = ", ".join(f"{o['method_name']} ${o['price']:.2f}" for o in quote["options"][:3])
+                print(f"PASS  product {pid:<5} {dest_name:20} {len(quote['options'])} option(s), cheapest first: {shown}")
+            else:
+                checkout_failures += 1
+                print(f"FAIL  product {pid:<5} {dest_name:20} {quote['error']}")
+    results.extend([("FAIL", True)] * checkout_failures)
 
 failed = [r for r in results if r[0] == "FAIL"]
 passed = sum(1 for r in results if r[0] == "PASS")

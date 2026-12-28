@@ -18,6 +18,7 @@ from server.models.print_product import PrintProduct
 from server.models.print_product import PrintProductSize
 from server.services.pricing_service import PricingService
 from server.services.product_identity import find_sinalite_products
+from server.services.shipping_quote_service import quote_cart_shipping
 from server.thirdparty.sinalite import SinaliteAdapter
 
 logger = logging.getLogger(__name__)
@@ -26,28 +27,6 @@ logger = logging.getLogger(__name__)
 IS_DEVELOPMENT = os.getenv('ENVIRONMENT', 'development') in ['development', 'testing']
 if IS_DEVELOPMENT:
     logger.debug("[CART_SERVICE] Module loaded")
-
-# Flat-rate shipping. The server is the only authority on shipping price: order
-# creation resolves the customer's choice against this list and never trusts a
-# client-supplied price.
-STANDARD_SHIPPING_OPTION = {
-    'id': 1,
-    'carrier_name': 'Standard',
-    'method_name': 'Standard Shipping',
-    'price': 5.00,
-    'shipping_days': 7,
-}
-
-
-def available_shipping_options(destination_address: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    destination_address = destination_address or {}
-    return [{
-        **STANDARD_SHIPPING_OPTION,
-        'destination_state': destination_address.get('state', ''),
-        'destination_zip': destination_address.get('zip', '') or destination_address.get('zip_code', ''),
-        'destination_country': destination_address.get('country', 'CA'),
-    }]
-
 
 class CartService:
     """
@@ -534,27 +513,25 @@ class CartService:
                 'error': 'Failed to clear cart'
             }
     
-    def calculate_shipping(self, 
-                          session_id: str, 
+    def calculate_shipping(self,
+                          session_id: str,
                           destination_address: Dict[str, Any]) -> Dict[str, Any]:
         """
-        Calculate shipping options for cart.
-        
-        NOTE: Currently using constant $5 shipping fee.
-        This method is disabled to avoid Sinalite API issues.
-        
-        Args:
-            session_id: Session identifier
-            destination_address: Destination address information
-            
-        Returns:
-            Dict containing shipping options
+        Real shipping options for the cart: live Sinalite quotes for Sinalite items plus
+        the flat shop rate for store items (see shipping_quote_service).
+
+        Returns {'success': False, 'error': ...} when no price can be established, so
+        checkout is blocked rather than guessing a price.
         """
-        return {
-            'success': True,
-            'shipping_options': available_shipping_options(destination_address)
-        }
-    
+        cart = Cart.query.filter_by(session_id=session_id).first()
+        if not cart or not cart.items:
+            return {'success': False, 'error': 'Your cart is empty.'}
+
+        quote = quote_cart_shipping(cart, destination_address)
+        if not quote['success']:
+            return {'success': False, 'error': quote['error']}
+        return {'success': True, 'shipping_options': quote['options']}
+
     def _calculate_shipping_cost(self, cart: Cart) -> float:
         """Return the price of the saved ShippingOption for this cart, or 0.00."""
         try:

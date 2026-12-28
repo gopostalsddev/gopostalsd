@@ -48,6 +48,8 @@ export function Checkout() {
     loading,
     error,
     selectedShipping,
+    shippingOptions,
+    setSelectedShipping,
     calculateShippingOptions,
     clearCartAfterCheckout,
     getCartStats
@@ -129,6 +131,9 @@ export function Checkout() {
   const [confirmedItems, setConfirmedItems] = useState([]);
   const [processingOrder, setProcessingOrder] = useState(false);
   const [checkoutStepError, setCheckoutStepError] = useState(null);
+  const [calculatingShipping, setCalculatingShipping] = useState(false);
+  // The address the shown shipping options were quoted for; options are stale once it changes.
+  const [quotedAddress, setQuotedAddress] = useState(null);
 
   const cartStats = getCartStats();
 
@@ -198,12 +203,26 @@ export function Checkout() {
     }));
   };
 
+  const addressKey = JSON.stringify(checkoutData.shippingAddress);
+  const shippingQuoteIsCurrent = quotedAddress === addressKey && shippingOptions.length > 0;
+
   const handleCalculateShipping = async () => {
     setCheckoutStepError(null);
+
+    for (const field of ['street', 'city', 'state', 'zip_code', 'country']) {
+      if (!String(checkoutData.shippingAddress[field] || '').trim()) {
+        setCheckoutStepError('Please complete your shipping address to see shipping options.');
+        return;
+      }
+    }
+
+    setCalculatingShipping(true);
     const result = await calculateShippingOptions(checkoutData.shippingAddress);
+    setCalculatingShipping(false);
     if (result.success) {
-      handleNext();
+      setQuotedAddress(addressKey);
     } else {
+      setQuotedAddress(null);
       setCheckoutStepError(result.error || 'Unable to calculate shipping. Please review your address and try again.');
     }
   };
@@ -295,6 +314,10 @@ export function Checkout() {
             onInputChange={handleInputChange}
             onSameAddressChange={handleSameAddressChange}
             selectedShipping={selectedShipping}
+            shippingOptions={shippingQuoteIsCurrent ? shippingOptions : []}
+            onSelectShipping={setSelectedShipping}
+            calculating={calculatingShipping}
+            quoteIsStale={!shippingQuoteIsCurrent && quotedAddress !== null}
           />
         );
       case 2:
@@ -383,9 +406,20 @@ export function Checkout() {
           </Button>
         )}
         
-        {activeStep === 1 && (
-          <Button onClick={handleCalculateShipping}>
-            Calculate Shipping & Continue to Payment
+        {activeStep === 1 && !shippingQuoteIsCurrent && (
+          <Button
+            variant="contained"
+            onClick={handleCalculateShipping}
+            disabled={calculatingShipping}
+            startIcon={calculatingShipping ? <CircularProgress size={18} color="inherit" /> : null}
+          >
+            {calculatingShipping ? 'Getting shipping rates...' : 'Get Shipping Options'}
+          </Button>
+        )}
+
+        {activeStep === 1 && shippingQuoteIsCurrent && (
+          <Button variant="contained" onClick={handleNext} disabled={!selectedShipping}>
+            Continue to Payment
           </Button>
         )}
       </Box>
@@ -447,7 +481,7 @@ function CartReviewStep({ cart }) {
   );
 }
 
-function ShippingBillingStep({ checkoutData, onInputChange, onSameAddressChange, selectedShipping }) {
+function ShippingBillingStep({ checkoutData, onInputChange, onSameAddressChange, selectedShipping, shippingOptions, onSelectShipping, calculating, quoteIsStale }) {
   return (
     <Box>
       <Typography variant="h6" gutterBottom>
@@ -594,6 +628,65 @@ function ShippingBillingStep({ checkoutData, onInputChange, onSameAddressChange,
                 />
               </Stack>
             </>
+          )}
+        </Box>
+
+        <Box>
+          <Typography variant="h6" gutterBottom>
+            Shipping Method
+          </Typography>
+          {calculating && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <CircularProgress size={20} />
+              <Typography variant="body2" color="text.secondary">
+                Getting live rates from our print partner. This can take a few seconds.
+              </Typography>
+            </Box>
+          )}
+          {!calculating && quoteIsStale && (
+            <Alert severity="info">
+              Your address changed. Press Get Shipping Options to see rates for the new address.
+            </Alert>
+          )}
+          {!calculating && !quoteIsStale && shippingOptions.length === 0 && (
+            <Typography variant="body2" color="text.secondary">
+              Enter your address, then press Get Shipping Options to see rates and delivery times.
+            </Typography>
+          )}
+          {!calculating && shippingOptions.length > 0 && (
+            <FormControl component="fieldset" fullWidth>
+              <RadioGroup
+                value={selectedShipping?.id || ''}
+                onChange={(event) => {
+                  const choice = shippingOptions.find((option) => option.id === event.target.value);
+                  if (choice) onSelectShipping(choice);
+                }}
+              >
+                {shippingOptions.map((option) => (
+                  <FormControlLabel
+                    key={option.id}
+                    value={option.id}
+                    control={<Radio />}
+                    sx={{ alignItems: 'flex-start', mb: 1 }}
+                    label={
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 3, minWidth: { xs: 240, sm: 420 } }}>
+                        <Box>
+                          <Typography variant="body1">{option.method_name}</Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            {option.shipping_days == null
+                              ? 'Delivery time varies'
+                              : `${option.shipping_days} ${option.shipping_days === 1 ? 'day' : 'days'}`}
+                          </Typography>
+                        </Box>
+                        <Typography variant="body1" fontWeight={600}>
+                          ${Number(option.price).toFixed(2)}
+                        </Typography>
+                      </Box>
+                    }
+                  />
+                ))}
+              </RadioGroup>
+            </FormControl>
           )}
         </Box>
       </Stack>

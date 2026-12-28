@@ -23,7 +23,7 @@ from server.services.payment_service import PaymentService
 from server.services.refund_service import RefundService
 from server.services.email_service import EmailService
 from server.services.fulfillment_service import fulfillment_service
-from server.services.cart_service import available_shipping_options
+from server.services.shipping_quote_service import quote_cart_shipping
 from server.email_config import BRAND_NAME, INTENDED_SENDER_ADDRESS, PLATFORM_ATTRIBUTION
 
 logger = logging.getLogger(__name__)
@@ -100,13 +100,30 @@ class OrderService:
             # Calculate totals with Decimal to preserve money precision.
             subtotal = sum((self._to_money_decimal(item.total_price) for item in cart.items), Decimal('0.00'))
 
-            # Shipping is priced server-side: the client only names which offered
-            # option it chose (by id); its price is ignored. No choice, or an
-            # unknown one, falls back to the first offered option so an order is
-            # never created with free shipping.
-            offered = available_shipping_options(shipping_address)
+            # Shipping is priced server-side from a fresh quote: the customer names the
+            # option by id and its price is only compared, never trusted. If no price can
+            # be established, or the choice is no longer offered, no order is created.
+            quote = quote_cart_shipping(cart, shipping_address)
+            if not quote['success']:
+                return {'success': False, 'error': quote['error']}
+
             chosen_id = selected_shipping.get('id') if isinstance(selected_shipping, dict) else None
-            chosen = next((o for o in offered if o['id'] == chosen_id), offered[0])
+            chosen = next((o for o in quote['options'] if o['id'] == chosen_id), None)
+            if chosen is None:
+                return {'success': False, 'error': (
+                    'Please choose a shipping option. The one selected is no longer available.')}
+
+            shown_price = selected_shipping.get('price')
+            if shown_price is not None:
+                try:
+                    changed = abs(self._to_money_decimal(shown_price) - self._to_money_decimal(chosen['price'])) > Decimal('0.005')
+                except (InvalidOperation, ValueError, TypeError):
+                    changed = True
+                if changed:
+                    return {'success': False, 'error': (
+                        f"The price of {chosen['method_name']} changed to ${chosen['price']:.2f}. "
+                        "Please recalculate shipping and review your total.")}
+
             shipping_cost = self._to_money_decimal(chosen['price'])
             shipping_method = chosen['method_name']
 
