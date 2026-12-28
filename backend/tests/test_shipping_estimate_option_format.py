@@ -84,3 +84,42 @@ def test_no_name_retry_when_an_option_is_not_cached(app):
 
         assert _service(adapter).get_shipping_estimates([_item()], SHIP) == []
         assert adapter.get_shipping_estimate.call_count == 1  # never sent a partial name set
+
+
+# The exact quotes the live API returned on 2026-12-28: FedEx ICP has no delivery days.
+LIVE_QUOTES = [
+    ['UPS', 'UPS Worldwide Expedited', 10.76, 2],
+    ['UPS', 'UPS Ground', 13.41, 3],
+    ['UPS', 'UPS Three-Day Select', 15.49, 4],
+    ['UPS', 'UPS Saver', 26.58, 1],
+    ['Federal Express', 'FedEx ICP', 14.54, None],
+]
+
+
+def test_a_quote_without_delivery_days_does_not_discard_the_others(app):
+    with app.app_context():
+        adapter = Mock()
+        adapter.get_shipping_estimate.return_value = LIVE_QUOTES
+
+        options = _service(adapter).get_shipping_estimates([_item(2)], SHIP)
+
+        assert [o['method_name'] for o in options] == [
+            'UPS Worldwide Expedited', 'UPS Ground', 'UPS Three-Day Select', 'UPS Saver', 'FedEx ICP']
+        assert options[-1]['shipping_days'] is None
+        assert options[1]['shipping_days'] == 3
+
+
+@pytest.mark.parametrize('bad', [
+    ['UPS', 'No price', None, 2],
+    ['UPS', 'Text price', 'free', 2],
+    ['UPS', 'Too short'],
+    'not a quote',
+])
+def test_a_malformed_quote_is_skipped_not_fatal(app, bad):
+    with app.app_context():
+        adapter = Mock()
+        adapter.get_shipping_estimate.return_value = [bad, ['UPS', 'UPS Ground', 13.41, 3]]
+
+        options = _service(adapter).get_shipping_estimates([_item(2)], SHIP)
+
+        assert [o['method_name'] for o in options] == ['UPS Ground']

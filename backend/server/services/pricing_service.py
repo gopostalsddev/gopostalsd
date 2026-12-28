@@ -623,14 +623,41 @@ class PricingService:
 
         options = []
         for estimate in estimates:
-            if isinstance(estimate, list) and len(estimate) >= 4:
-                options.append({
-                    'carrier_name': estimate[0],
-                    'method_name': estimate[1],
-                    'price': float(estimate[2]),
-                    'shipping_days': int(estimate[3]),
-                })
+            option = self._parse_shipping_quote(estimate)
+            if option is not None:
+                options.append(option)
         return options
+
+    @staticmethod
+    def _parse_shipping_quote(estimate) -> Optional[Dict]:
+        """One quote [carrier, method, price, days] -> dict, or None if it has no usable price.
+
+        Sinalite sometimes returns a quote with no delivery time (e.g. FedEx ICP has days
+        None). That must not discard the other quotes, so days becomes None and the page
+        shows the option without a delivery estimate.
+        """
+        if not isinstance(estimate, (list, tuple)) or len(estimate) < 3:
+            logger.warning("Skipping malformed shipping quote: %r", estimate)
+            return None
+        try:
+            price = float(estimate[2])
+        except (TypeError, ValueError):
+            logger.warning("Skipping shipping quote with no usable price: %r", estimate)
+            return None
+
+        days = None
+        if len(estimate) >= 4 and estimate[3] is not None:
+            try:
+                days = int(estimate[3])
+            except (TypeError, ValueError):
+                logger.warning("Shipping quote has unreadable delivery days: %r", estimate)
+
+        return {
+            'carrier_name': estimate[0],
+            'method_name': estimate[1],
+            'price': price,
+            'shipping_days': days,
+        }
 
     def _with_option_names(self, api_items: List[Dict]) -> Optional[List[Dict]]:
         """Copy of api_items with options as {group: name}; None if any option is not cached."""

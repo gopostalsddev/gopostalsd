@@ -1302,7 +1302,7 @@ const ProductDetailPage = ({ product, onBack, categoryImage }) => {
                     </ListItemIcon>
                     <ListItemText
                       primary={`${carrierName} ${methodName}`}
-                      secondary={`${shippingDays} ${shippingDays === 1 ? 'Day' : 'Days'} Shipping`}
+                      secondary={shippingDays == null ? 'Delivery time varies' : `${shippingDays} ${shippingDays === 1 ? 'Day' : 'Days'} Shipping`}
                       primaryTypographyProps={{ fontWeight: isSelected ? 700 : 400 }}
                     />
                     <Typography variant="h6" color={isSelected ? 'primary' : 'text.primary'}>
