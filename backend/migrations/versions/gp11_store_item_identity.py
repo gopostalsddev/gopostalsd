@@ -1,6 +1,6 @@
 """Store-priced products with per-size prices, and unambiguous item product identity.
 
-Revision ID: gp11_store_products_item_identity
+Revision ID: gp11_store_item_identity
 Revises: gp10_sinalite_fulfillment
 
 * print_products.pricing_source ('sinalite' | 'store'); every existing row stays 'sinalite'.
@@ -16,7 +16,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "gp11_store_products_item_identity"
+revision = "gp11_store_item_identity"
 down_revision = "gp10_sinalite_fulfillment"
 branch_labels = None
 depends_on = None
