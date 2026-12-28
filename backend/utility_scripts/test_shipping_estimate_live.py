@@ -24,6 +24,7 @@ args = parser.parse_args(sys.argv[1:])
 from server import create_server  # noqa: E402
 from server.models.pricing import ProductOption  # noqa: E402
 from server.models.pricing import Cart, CartItem  # noqa: E402
+from server.services.product_identity import find_sinalite_products  # noqa: E402
 from server.services.shipping_quote_service import quote_cart_shipping  # noqa: E402
 
 URL = "http://127.0.0.1:5000/api/pricing/shipping/estimates"
@@ -95,7 +96,11 @@ with app.app_context():
     for pid, opts in KNOWN_GOOD.items():
         for dest_name, dest in DESTINATIONS.items():
             cart = Cart(session_id="shipping-live-check")
-            cart.items = [CartItem(product_id=pid, product_name=f"product {pid}", quantity=1,
+            # Real cart items carry the exact internal product id, so do the same here.
+            matches = find_sinalite_products(pid)
+            exact_id = matches[0].id if len(matches) == 1 else None
+            cart.items = [CartItem(product_id=pid, print_product_id=exact_id,
+                                   product_name=f"product {pid}", quantity=1,
                                    selected_options=[int(v) for v in opts.values()], option_key="check",
                                    unit_price=1, total_price=1)]
             address = {"country": dest["ShipCountry"], "state": dest["ShipState"],
