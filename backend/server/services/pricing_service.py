@@ -583,43 +583,75 @@ class PricingService:
             logger.info(f"Prepared api_items: {api_items}")
             logger.info(f"Normalised shipping_info: {normalised_shipping}")
 
-            # Get shipping estimates from API
-            estimates = self.sinalite.get_shipping_estimate(api_items, normalised_shipping)
-            
-            logger.info(f"Raw estimates from Sinalite: {estimates}")
-            
-            # Check if we got valid estimates
-            if not estimates or len(estimates) == 0:
-                logger.error("No shipping estimates received from Sinalite API")
-                logger.error("This indicates an API issue that should be investigated")
-                return self._get_fallback_shipping_options()
-            
-            # Format response according to Sinalite API documentation
-            # Response format: [["UPS", "UPS Standard", 9.1, 1], ...]
-            shipping_options = []
-            for estimate in estimates:
-                if isinstance(estimate, list) and len(estimate) >= 4:
-                    shipping_options.append({
-                        'carrier_name': estimate[0],
-                        'method_name': estimate[1],
-                        'price': float(estimate[2]),
-                        'shipping_days': int(estimate[3])
-                    })
-            
-            # If no valid estimates were parsed, log error
+            # Sinalite's live API takes option IDs for some products and option NAMES for
+            # others, and answers 200 {"error": "Missing packageInfo"} when it gets the
+            # wrong kind. Measured against the live API (2026-12-28): business cards
+            # accept IDs only; BOPP roll labels accept names only. So try IDs first and
+            # retry with names when IDs yield no usable quote.
+            shipping_options = self._request_shipping_options(api_items, normalised_shipping)
+
             if not shipping_options:
-                logger.error("No valid shipping estimates parsed from Sinalite API response")
-                logger.error("This indicates a data format issue that should be investigated")
+                named_items = self._with_option_names(api_items)
+                if named_items is not None:
+                    shipping_options = self._request_shipping_options(named_items, normalised_shipping)
+
+            if not shipping_options:
+                logger.error(
+                    "Sinalite returned no usable shipping estimate for products %s with either "
+                    "option IDs or option names; the customer will see no estimate",
+                    [item['productId'] for item in api_items],
+                )
                 return self._get_fallback_shipping_options()
-            
+
             logger.info(f"Formatted shipping_options: {shipping_options}")
             return shipping_options
-            
+
         except Exception as e:
             logger.error(f"Unexpected error getting shipping estimates: {str(e)}")
             logger.error("This should be investigated for production stability")
             return self._get_fallback_shipping_options()
-    
+
+    def _request_shipping_options(self, api_items: List[Dict], shipping: Dict) -> List[Dict]:
+        """One shippingEstimate call; returns parsed options, or [] when Sinalite gave none."""
+        estimates = self.sinalite.get_shipping_estimate(api_items, shipping)
+        logger.info(f"Raw estimates from Sinalite: {estimates}")
+
+        if not isinstance(estimates, list):
+            # e.g. {"error": "Missing packageInfo"}: Sinalite understood the request but not the options
+            logger.warning("Sinalite shipping estimate was not a list of quotes: %r", estimates)
+            return []
+
+        options = []
+        for estimate in estimates:
+            if isinstance(estimate, list) and len(estimate) >= 4:
+                options.append({
+                    'carrier_name': estimate[0],
+                    'method_name': estimate[1],
+                    'price': float(estimate[2]),
+                    'shipping_days': int(estimate[3]),
+                })
+        return options
+
+    def _with_option_names(self, api_items: List[Dict]) -> Optional[List[Dict]]:
+        """Copy of api_items with options as {group: name}; None if any option is not cached."""
+        from server.models.pricing import ProductOption
+
+        named = []
+        for item in api_items:
+            ids = [int(i) for i in item['options']]
+            rows = ProductOption.query.filter(
+                ProductOption.product_id == item['productId'],
+                ProductOption.sinalite_option_id.in_(ids),
+            ).all() if ids else []
+            if len(rows) != len(set(ids)):
+                logger.warning(
+                    "Cannot retry shipping estimate with names for product %s: %d of %d options cached",
+                    item['productId'], len(rows), len(set(ids)),
+                )
+                return None
+            named.append({**item, 'options': {row.group: row.name for row in rows}})
+        return named
+
     def _get_fallback_shipping_options(self) -> List[Dict]:
         """
         Return empty list when Sinalite API is unavailable.
