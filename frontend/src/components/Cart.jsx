@@ -268,6 +268,12 @@ function CartItem({ item, onQuantityChange, onRemove }) {
               </Typography>
             )}
 
+            {item.package_info?.size_name && (
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                Size: {item.package_info.size_name}
+              </Typography>
+            )}
+
             {item.selected_options && Object.keys(item.selected_options).length > 0 && (
               <Box sx={{ mb: 1 }}>
                 <Typography variant="body2" color="text.secondary">

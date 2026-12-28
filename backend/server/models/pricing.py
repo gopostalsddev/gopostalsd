@@ -118,10 +118,18 @@ class CartItem(db.Model):
     Stores product configuration and quantity.
     """
     __tablename__ = 'cart_items'
-    
+    __table_args__ = (
+        db.CheckConstraint('product_id IS NOT NULL OR print_product_id IS NOT NULL',
+                           name='ck_cart_items_has_product'),
+    )
+
     id = db.Column(db.Integer, primary_key=True)
     cart_id = db.Column(db.Integer, db.ForeignKey('carts.id'), nullable=False)
-    product_id = db.Column(db.Integer, nullable=False)  # Sinalite product ID
+    # Vendor (Sinalite) product ID; NULL for store-priced products.
+    product_id = db.Column(db.Integer, nullable=True)
+    # Internal print_products.id. The authoritative product identity; NULL only on rows
+    # created before this column existed (see services/product_identity.py).
+    print_product_id = db.Column(db.Integer, db.ForeignKey('print_products.id', ondelete='SET NULL'), nullable=True)
     product_name = db.Column(db.String(255), nullable=False)
     product_sku = db.Column(db.String(255), nullable=True)
     quantity = db.Column(db.Integer, nullable=False, default=1)
@@ -147,14 +155,15 @@ class CartItem(db.Model):
             import json
             selected_options = json.loads(selected_options)
 
-        from server.models.print_product import PrintProduct
-        product = PrintProduct.query.filter_by(vendor_product_id=str(self.product_id)).first()
+        from server.services.product_identity import resolve_item_product
+        product, _reason = resolve_item_product(self.print_product_id, self.product_id)
         product_image = product.image if product else None
 
         return {
             'id': self.id,
             'cart_id': self.cart_id,
             'product_id': self.product_id,
+            'print_product_id': self.print_product_id,
             'product_name': self.product_name,
             'product_sku': self.product_sku,
             'quantity': self.quantity,

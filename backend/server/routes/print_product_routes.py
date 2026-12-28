@@ -496,6 +496,26 @@ class PrintProductUpdateResource(Resource):
             else:
                 return error_response(result.error, 400, code="PRODUCT_UPDATE_ERROR", category="business_logic")
 
+@api.route("/products/<int:product_id>/sizes")
+class PrintProductSizesResource(Resource):
+    """Resource for editing a store-priced product's sizes and prices"""
+
+    @api.doc(description="Replace the sizes and prices of a store-priced product")
+    @api.response(200, "Sizes updated successfully")
+    @api.response(400, "Bad request")
+    @api.response(404, "Product not found")
+    @require_role("Admin")
+    def put(self, product_id):
+        data = request.get_json(silent=True)
+        sizes = data.get("sizes") if isinstance(data, dict) else None
+        result = PrintProductController.update_product_sizes(product_id, sizes)
+
+        if result.status:
+            return result.data, 200
+        if "not found" in result.error.lower():
+            return error_response(result.error, 404, code="PRODUCT_NOT_FOUND", category="business_logic")
+        return error_response(result.error, 400, code="PRODUCT_SIZES_UPDATE_ERROR", category="business_logic")
+
 @api.route("/categories/<int:category_id>/classification-status")
 class PrintProductCategoryClassificationStatusResource(Resource):
     """Resource for checking if all products in a category are classified"""

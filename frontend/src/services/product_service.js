@@ -318,6 +318,26 @@ export const createManualVendorProduct = async (productData) => {
   }
 };
 
+export const updateProductSizes = async (productId, sizes) => {
+  try {
+    const response = await axios.put(
+      `${API_BASE_URL}/print/products/${productId}/sizes`,
+      { sizes },
+      {
+        headers: {
+          ...authService.getAuthHeaders(true, true),
+          "Content-Type": "application/json",
+        },
+      }
+    );
+    return response.data;
+  } catch (error) {
+    console.error("Error updating product sizes:", error);
+    const errorMessage = error.response?.data?.error || error.message || "Unknown error occurred";
+    throw new Error(errorMessage);
+  }
+};
+
 export const fetchPricingPolicy = async () => {
   try {
     const response = await axios.get(`${API_BASE_URL}/pricing/policy`, {

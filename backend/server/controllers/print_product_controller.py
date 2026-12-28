@@ -2,7 +2,11 @@ from server.controllers import Result
 from enum import Enum
 from server.config import sinalite
 from server.config import database as db
-from server.models.print_product import PrintProductCategory, PrintProductType, PrintProduct, Vendor
+from server.models.print_product import (
+    PrintProductCategory, PrintProductType, PrintProduct, Vendor,
+    PRICING_SOURCE_SINALITE, PRICING_SOURCE_STORE, PRICING_SOURCES,
+)
+from server.services.store_product_service import apply_sizes, get_or_create_in_house_vendor, parse_sizes
 from markupsafe import escape
 import logging
 import os
@@ -108,10 +112,15 @@ class PrintProductController:
             if _raw_image:
                 from urllib.parse import urlparse
                 _parsed = urlparse(_raw_image)
-                _supabase_host = urlparse(current_app.config.get('SUPABASE_URL', '')).hostname or ''
-                _allowed = _supabase_host and _parsed.scheme == 'https' and (
-                    _parsed.hostname == _supabase_host or
-                    (_parsed.hostname or '').endswith('.' + _supabase_host)
+                _storage_hosts = {
+                    host for host in (
+                        urlparse(current_app.config.get('SUPABASE_URL') or '').hostname,
+                        urlparse(current_app.config.get('R2_PUBLIC_URL') or '').hostname,
+                    ) if host
+                }
+                _allowed = _parsed.scheme == 'https' and any(
+                    _parsed.hostname == host or (_parsed.hostname or '').endswith('.' + host)
+                    for host in _storage_hosts
                 )
                 if not _allowed:
                     result.status = False
@@ -122,6 +131,25 @@ class PrintProductController:
             category_id = data.get('category_id')
             type_id = data.get('type_id') or 0
             vendor_id = data.get('vendor_id')
+
+            pricing_source = data.get('pricing_source') or PRICING_SOURCE_SINALITE
+            if pricing_source not in PRICING_SOURCES:
+                result.status = False
+                result.error = 'pricing_source must be "sinalite" or "store"'
+                return result
+            is_store = pricing_source == PRICING_SOURCE_STORE
+
+            parsed_sizes = None
+            if is_store:
+                if vendor_product_id:
+                    result.status = False
+                    result.error = 'A store-priced product cannot have a vendor product ID'
+                    return result
+                parsed_sizes, sizes_error = parse_sizes(data.get('sizes'))
+                if sizes_error:
+                    result.status = False
+                    result.error = sizes_error
+                    return result
 
             if not name:
                 result.status = False
@@ -135,13 +163,13 @@ class PrintProductController:
                 result.status = False
                 result.error = 'category_id is required'
                 return result
-            if not vendor_id:
+            if not vendor_id and not is_store:
                 result.status = False
                 result.error = 'vendor_id is required'
                 return result
 
             category = db.session.get(PrintProductCategory, int(category_id))
-            vendor = db.session.get(Vendor, int(vendor_id))
+            vendor = get_or_create_in_house_vendor() if is_store else db.session.get(Vendor, int(vendor_id))
             product_type = db.session.get(PrintProductType, int(type_id)) if int(type_id) > 0 else None
 
             if not category:
@@ -170,8 +198,12 @@ class PrintProductController:
                 type_id=int(type_id) if int(type_id) > 0 else 0,
                 vendor_id=vendor.id,
                 vendor_product_id=vendor_product_id,
+                pricing_source=pricing_source,
             )
             db.session.add(new_product)
+            if is_store:
+                db.session.flush()
+                apply_sizes(new_product, parsed_sizes)
             db.session.commit()
 
             PrintProductController.update_category_classification_status(category.id)
@@ -1205,6 +1237,44 @@ class PrintProductController:
             result.error = "Failed to unassign product from type."
             logger.error("Error unassigning product from type: %s", e)
 
+        return result
+
+    @staticmethod
+    def update_product_sizes(product_id: int, raw_sizes) -> Result:
+        """Replace a store-priced product's sizes and prices (existing sizes are matched by id)."""
+        result = Result()
+        try:
+            product = db.session.get(PrintProduct, product_id)
+            if not product:
+                result.status = False
+                result.error = "Product not found"
+                return result
+            if not product.is_store_priced:
+                result.status = False
+                result.error = "Only store-priced products have editable sizes"
+                return result
+
+            parsed, error = parse_sizes(raw_sizes)
+            if error:
+                result.status = False
+                result.error = error
+                return result
+
+            error = apply_sizes(product, parsed)
+            if error:
+                db.session.rollback()
+                result.status = False
+                result.error = error
+                return result
+
+            db.session.commit()
+            result.status = True
+            result.data = product.to_dict()
+        except Exception as e:
+            db.session.rollback()
+            result.status = False
+            result.error = "Failed to update sizes."
+            logger.error("Error updating sizes for product %s: %s", product_id, e)
         return result
 
     @staticmethod

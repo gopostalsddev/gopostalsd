@@ -126,10 +126,18 @@ class OrderItem(db.Model):
     This stores the product configuration at the time of purchase.
     """
     __tablename__ = 'order_items'
-    
+    __table_args__ = (
+        db.CheckConstraint('product_id IS NOT NULL OR print_product_id IS NOT NULL',
+                           name='ck_order_items_has_product'),
+    )
+
     id = db.Column(db.Integer, primary_key=True)
     order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False)
-    product_id = db.Column(db.Integer, nullable=False)  # Sinalite product ID
+    # Vendor (Sinalite) product ID; NULL for store-priced products.
+    product_id = db.Column(db.Integer, nullable=True)
+    # Internal print_products.id. The authoritative product identity; NULL only on rows
+    # created before this column existed (see services/product_identity.py).
+    print_product_id = db.Column(db.Integer, db.ForeignKey('print_products.id', ondelete='SET NULL'), nullable=True)
     product_name = db.Column(db.String(255), nullable=False)
     product_sku = db.Column(db.String(255), nullable=True)
     quantity = db.Column(db.Integer, nullable=False)
@@ -151,6 +159,7 @@ class OrderItem(db.Model):
             'id': self.id,
             'order_id': self.order_id,
             'product_id': self.product_id,
+            'print_product_id': self.print_product_id,
             'product_name': self.product_name,
             'product_sku': self.product_sku,
             'quantity': self.quantity,

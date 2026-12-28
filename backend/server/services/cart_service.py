@@ -15,7 +15,9 @@ from server.config import database as db
 from server.models.pricing import Cart, CartItem, ShippingOption, StoreCode, ProductOption
 from server.models.order import Order, OrderItem, Payment, OrderStatus, PaymentStatus
 from server.models.print_product import PrintProduct
+from server.models.print_product import PrintProductSize
 from server.services.pricing_service import PricingService
+from server.services.product_identity import find_sinalite_products
 from server.thirdparty.sinalite import SinaliteAdapter
 
 logger = logging.getLogger(__name__)
@@ -68,9 +70,18 @@ class CartService:
 
     @staticmethod
     def _get_print_product(product_id: Any) -> Optional[PrintProduct]:
-        """Lookup print products using vendor_product_id as a string value."""
-        product_lookup_id = str(product_id).strip()
-        return PrintProduct.query.filter_by(vendor_product_id=product_lookup_id).first()
+        """Find the one Sinalite-priced product with this vendor product id.
+
+        Returns None when there is no match or more than one (never an arbitrary first row).
+        """
+        matches = find_sinalite_products(product_id)
+        if len(matches) > 1:
+            logger.error(
+                "Vendor product id %s is shared by products %s; refusing to pick one",
+                product_id, [p.id for p in matches],
+            )
+            return None
+        return matches[0] if matches else None
     
     def get_or_create_cart(self, session_id: str, user_id: Optional[int] = None) -> Cart:
         """
@@ -198,7 +209,7 @@ class CartService:
             # Check if item already exists in cart
             existing_item = CartItem.query.filter_by(
                 cart_id=cart.id,
-                product_id=product_id,
+                print_product_id=product.id,
                 option_key=option_key
             ).first()
             
@@ -213,6 +224,7 @@ class CartService:
                 cart_item = CartItem(
                     cart_id=cart.id,
                     product_id=product_id,
+                    print_product_id=product.id,
                     product_name=product_name,
                     product_sku=product_sku,
                     quantity=quantity,
@@ -242,7 +254,68 @@ class CartService:
                 'error': 'Failed to add item to cart'
             }
     
-    def update_cart_item_quantity(self, 
+    def add_store_item_to_cart(self,
+                               session_id: str,
+                               print_product_id: int,
+                               size_id: int,
+                               quantity: int = 1,
+                               user_id: Optional[int] = None) -> Dict[str, Any]:
+        """Add one size of a store-priced product. The price always comes from the size row."""
+        try:
+            quantity = int(quantity)
+            if quantity <= 0:
+                return {'success': False, 'error': 'Quantity must be greater than zero'}
+
+            product = db.session.get(PrintProduct, print_product_id)
+            if not product or not product.is_store_priced:
+                return {'success': False, 'error': 'Product not found'}
+
+            size = db.session.get(PrintProductSize, size_id)
+            if not size or size.product_id != product.id:
+                return {'success': False, 'error': 'Size not available for this product'}
+
+            cart = self.get_or_create_cart(session_id, user_id)
+            unit_price = self._to_money_decimal(size.price)
+            option_key = f"store:{size.id}"
+
+            item = CartItem.query.filter_by(
+                cart_id=cart.id,
+                print_product_id=product.id,
+                option_key=option_key,
+            ).first()
+            if item:
+                item.quantity += quantity
+                item.unit_price = unit_price
+                item.total_price = self._to_money_decimal(item.quantity * unit_price)
+                item.updated_at = datetime.now(timezone.utc)
+            else:
+                db.session.add(CartItem(
+                    cart_id=cart.id,
+                    product_id=None,
+                    print_product_id=product.id,
+                    product_name=product.name,
+                    product_sku=product.sku,
+                    quantity=quantity,
+                    selected_options=[],
+                    option_key=option_key,
+                    unit_price=unit_price,
+                    total_price=self._to_money_decimal(unit_price * quantity),
+                    package_info={'source': 'store', 'size_id': size.id, 'size_name': size.name},
+                ))
+            db.session.commit()
+
+            cart_result = self.get_cart(session_id)
+            return {
+                'success': True,
+                'cart': cart_result['cart'] if cart_result['success'] else cart.to_dict(),
+                'message': 'Item added to cart successfully',
+            }
+        except (SQLAlchemyError, ValueError, TypeError, InvalidOperation):
+            logger.error("Error adding store item to cart", exc_info=True)
+            db.session.rollback()
+            return {'success': False, 'error': 'Failed to add item to cart'}
+
+    def update_cart_item_quantity(self,
                                  session_id: str, 
                                  cart_item_id: int, 
                                  quantity: int) -> Dict[str, Any]:

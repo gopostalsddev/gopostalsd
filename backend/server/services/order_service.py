@@ -142,6 +142,7 @@ class OrderService:
                 order_item = OrderItem(
                     order_id=order.id,
                     product_id=cart_item.product_id,
+                    print_product_id=cart_item.print_product_id,
                     product_name=cart_item.product_name,
                     product_sku=cart_item.product_sku,
                     quantity=cart_item.quantity,

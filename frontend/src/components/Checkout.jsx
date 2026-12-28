@@ -410,7 +410,7 @@ function CartReviewStep({ cart }) {
             <Box>
               <Typography variant="body1">{item.product_name}</Typography>
               <Typography variant="body2" color="text.secondary">
-                Qty: {item.quantity}
+                {item.package_info?.size_name ? `Size: ${item.package_info.size_name} · ` : ''}Qty: {item.quantity}
               </Typography>
             </Box>
             <Typography variant="body1">

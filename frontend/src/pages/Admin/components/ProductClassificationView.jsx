@@ -49,7 +49,9 @@ import {
   syncProductsForCategory,
   fetchAllVendors,
   createManualVendorProduct,
+  updateProductSizes,
 } from "../../../services/product_service";
+import SizesEditor, { emptySizeRow, sizeRowsToPayload, sizesToRows, validateSizeRows } from "./SizesEditor";
 import SpinnerOverlay from "../../../components/SpinnerOverlay";
 import logoImage from "../../../assets/uzima-mark.svg";
 import { CircularProgress } from "@mui/material";
@@ -90,7 +92,10 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
     vendor_id: "",
     vendor_product_id: "",
     type_id: "",
+    pricing_source: "sinalite",
+    sizes: [emptySizeRow()],
   });
+  const [editSizes, setEditSizes] = useState([]);
 
   // Load data when component mounts or category changes
   useEffect(() => {
@@ -266,9 +271,17 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
   };
 
   const handleCreateManualProduct = async () => {
-    if (!manualProductForm.name || !manualProductForm.sku || !manualProductForm.vendor_id) {
-      alert("Name, SKU, and vendor are required.");
+    const isStore = manualProductForm.pricing_source === "store";
+    if (!manualProductForm.name || !manualProductForm.sku || (!isStore && !manualProductForm.vendor_id)) {
+      alert(isStore ? "Name and SKU are required." : "Name, SKU, and vendor are required.");
       return;
+    }
+    if (isStore) {
+      const sizesError = validateSizeRows(manualProductForm.sizes);
+      if (sizesError) {
+        alert(sizesError);
+        return;
+      }
     }
 
     try {
@@ -280,8 +293,13 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
         image: manualProductForm.image,
         category_id: category.id,
         type_id: manualProductForm.type_id || 0,
-        vendor_id: manualProductForm.vendor_id,
-        vendor_product_id: manualProductForm.vendor_product_id,
+        pricing_source: manualProductForm.pricing_source,
+        ...(isStore
+          ? { sizes: sizeRowsToPayload(manualProductForm.sizes) }
+          : {
+              vendor_id: manualProductForm.vendor_id,
+              vendor_product_id: manualProductForm.vendor_product_id,
+            }),
       });
       setCreatingManualProduct(false);
       setManualProductForm({
@@ -292,6 +310,8 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
         vendor_id: "",
         vendor_product_id: "",
         type_id: "",
+        pricing_source: "sinalite",
+        sizes: [emptySizeRow()],
       });
       await loadData();
     } catch (error) {
@@ -365,14 +385,28 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
       imageFile: null,
       assignToType: product.type_id === 0 ? null : product.type_id, // Convert 0 to null for UI
     });
+    setEditSizes(product.pricing_source === "store" ? sizesToRows(product.sizes) : []);
   };
 
   const handleUpdateProduct = async () => {
     if (!selectedProduct) return;
 
+    const isStore = selectedProduct.pricing_source === "store";
+    if (isStore) {
+      const sizesError = validateSizeRows(editSizes);
+      if (sizesError) {
+        alert(sizesError);
+        return;
+      }
+    }
+
     try {
       setLoading(true);
-      
+
+      if (isStore) {
+        await updateProductSizes(selectedProduct.id, sizeRowsToPayload(editSizes));
+      }
+
       // Handle product type assignment if changed
       if (productForm.assignToType !== selectedProduct.type_id) {
         if (productForm.assignToType) {
@@ -1452,8 +1486,19 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
         <DialogTitle>Add Product</DialogTitle>
         <DialogContent>
           <Alert severity="info" sx={{ mb: 2 }}>
-            Use this form to add products from vendors other than Sinalite or to manually manage products that are not synced from the vendor API.
+            Add a product we sell ourselves (one price per size), or one managed manually for a vendor other than Sinalite.
           </Alert>
+          <FormControl fullWidth sx={{ mb: 2, mt: 1 }}>
+            <InputLabel>Who sets the price</InputLabel>
+            <Select
+              value={manualProductForm.pricing_source}
+              label="Who sets the price"
+              onChange={(e) => setManualProductForm({ ...manualProductForm, pricing_source: e.target.value })}
+            >
+              <MenuItem value="store">We sell it ourselves (price per size)</MenuItem>
+              <MenuItem value="sinalite">Vendor product (priced by the vendor)</MenuItem>
+            </Select>
+          </FormControl>
           <TextField
             autoFocus
             margin="dense"
@@ -1473,6 +1518,13 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
             onChange={(e) => setManualProductForm({ ...manualProductForm, sku: e.target.value })}
             sx={{ mb: 2 }}
           />
+          {manualProductForm.pricing_source === "store" && (
+            <SizesEditor
+              rows={manualProductForm.sizes}
+              onChange={(sizes) => setManualProductForm({ ...manualProductForm, sizes })}
+            />
+          )}
+          {manualProductForm.pricing_source !== "store" && (
           <FormControl fullWidth sx={{ mb: 2 }}>
             <InputLabel>Vendor</InputLabel>
             <Select
@@ -1485,6 +1537,7 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
               ))}
             </Select>
           </FormControl>
+          )}
           <FormControl fullWidth sx={{ mb: 2 }}>
             <InputLabel>Product Type</InputLabel>
             <Select
@@ -1498,6 +1551,7 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
               ))}
             </Select>
           </FormControl>
+          {manualProductForm.pricing_source !== "store" && (
           <TextField
             margin="dense"
             label="Vendor Product ID"
@@ -1507,6 +1561,7 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
             onChange={(e) => setManualProductForm({ ...manualProductForm, vendor_product_id: e.target.value })}
             sx={{ mb: 2 }}
           />
+          )}
           <TextField
             margin="dense"
             label="Image URL"
@@ -1550,6 +1605,9 @@ const ProductClassificationView = ({ category, onBack, onCategoryUpdate }) => {
             onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
             sx={{ mb: 2 }}
           />
+          {selectedProduct?.pricing_source === "store" && (
+            <SizesEditor rows={editSizes} onChange={setEditSizes} />
+          )}
           <input
             type="file"
             accept="image/*"

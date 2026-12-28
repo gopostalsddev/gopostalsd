@@ -212,6 +212,40 @@ export function CartProvider({ children }) {
     }
   };
 
+  // Add one size of a store-priced product; the server prices it from the size.
+  const addStoreItemToCart = async (printProductId, sizeId, quantity = 1) => {
+    if (!isAuthenticated) {
+      return { success: false, error: 'Please log in to add items to your cart' };
+    }
+
+    try {
+      dispatch({ type: CART_ACTIONS.SET_LOADING, payload: true });
+      const sessionId = getSessionId();
+
+      const response = await api.post('/cart/add-store-item', {
+        print_product_id: printProductId,
+        size_id: sizeId,
+        quantity,
+      }, {
+        params: { session_id: sessionId }
+      });
+
+      if (response.data) {
+        dispatch({ type: CART_ACTIONS.SET_CART, payload: response.data });
+        dispatch({ type: CART_ACTIONS.SET_LOADING, payload: false });
+        return { success: true };
+      }
+      dispatch({ type: CART_ACTIONS.SET_LOADING, payload: false });
+      return { success: false, error: 'No response data from server' };
+    } catch (error) {
+      console.error('Error adding store item to cart:', error);
+      const message = getErrorMessage(error?.response?.data?.error, 'Failed to add item to cart');
+      dispatch({ type: CART_ACTIONS.SET_ERROR, payload: message });
+      dispatch({ type: CART_ACTIONS.SET_LOADING, payload: false });
+      return { success: false, error: message };
+    }
+  };
+
   // Update item quantity
   const updateQuantity = async (cartItemId, quantity) => {
     if (!isAuthenticated) {
@@ -376,6 +410,7 @@ export function CartProvider({ children }) {
     // Actions
     loadCart,
     addToCart,
+    addStoreItemToCart,
     updateQuantity,
     removeItem,
     clearCart,

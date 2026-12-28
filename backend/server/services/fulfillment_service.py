@@ -16,7 +16,7 @@ from flask import current_app
 from server.config import database as db
 from server.models.order import Order
 from server.models.pricing import ProductOption
-from server.models.print_product import PrintProduct
+from server.services.product_identity import resolve_item_product
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,33 @@ class FulfillmentService:
                 logger.info("Order %s already forwarded (sinalite_order_id=%s), skipping", order.order_number, order.sinalite_order_id)
                 return True
 
+            # Resolve every item before sending anything: an order is forwarded whole or
+            # not at all, so an unidentifiable item can never be silently left out.
+            sinalite_lines = []
+            for item in order.items:
+                product, reason = resolve_item_product(item.print_product_id, item.product_id)
+                if product is None:
+                    logger.error(
+                        "Order %s item %s cannot be matched to a product (%s; print_product_id=%s, "
+                        "product_id=%s). Not forwarding the order; it needs manual review.",
+                        order.order_number, item.id, reason, item.print_product_id, item.product_id,
+                    )
+                    return False
+                if product.is_store_priced:
+                    continue
+                if not product.vendor_product_id:
+                    logger.error(
+                        "Order %s item %s is Sinalite-priced product %s but has no vendor_product_id. "
+                        "Not forwarding the order; it needs manual review.",
+                        order.order_number, item.id, product.id,
+                    )
+                    return False
+                sinalite_lines.append((item, product))
+
+            if not sinalite_lines:
+                logger.info("Order %s has no Sinalite items; nothing to forward", order.order_number)
+                return True
+
             sinalite = current_app.extensions.get("sinalite")
             if not sinalite:
                 logger.error("Sinalite adapter not in app extensions; cannot forward order %s", order.order_number)
@@ -41,14 +68,7 @@ class FulfillmentService:
 
             artwork_urls = self._upload_artwork(order)
             items = []
-            for item in order.items:
-                product = PrintProduct.query.get(item.product_id)
-                if not product or not product.vendor_product_id:
-                    logger.error(
-                        "Order %s item product_id=%s has no vendor_product_id; skipping item",
-                        order.order_number, item.product_id,
-                    )
-                    continue
+            for item, product in sinalite_lines:
                 sinalite_product_id = int(product.vendor_product_id)
                 options = self._map_options(sinalite_product_id, item.selected_options)
                 files = [{"url": url, "name": url.rsplit("/", 1)[-1]} for url in artwork_urls]

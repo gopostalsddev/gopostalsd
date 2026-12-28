@@ -12,6 +12,7 @@ export function useCartOperations() {
     shippingOptions,
     selectedShipping,
     addToCart,
+    addStoreItemToCart,
     updateQuantity,
     removeItem,
     clearCart,
@@ -31,6 +32,18 @@ export function useCartOperations() {
         return { success: false, error: result.error };
       }
     } catch (error) {
+      return { success: false, error: 'Failed to add item to cart' };
+    }
+  };
+
+  // Add a store-priced product (by size) with error handling
+  const addStoreItem = async (printProductId, sizeId, quantity = 1) => {
+    try {
+      const result = await addStoreItemToCart(printProductId, sizeId, quantity);
+      return result.success
+        ? { success: true, message: 'Item added to cart successfully' }
+        : { success: false, error: result.error };
+    } catch {
       return { success: false, error: 'Failed to add item to cart' };
     }
   };
@@ -191,6 +204,7 @@ export function useCartOperations() {
 
     // Actions
     addItemToCart,
+    addStoreItem,
     updateItemQuantity,
     removeItemFromCart,
     clearEntireCart,

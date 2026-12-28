@@ -246,6 +246,53 @@ class AddToCartResource(Resource):
             logger.error("Failed to add item to cart: %s", result['error'])
             return error_response(result['error'], 400, code='CART_ADD_ITEM_ERROR', category='business_logic')
 
+@api.route('/add-store-item')
+@api.doc(security='Bearer')
+class AddStoreItemResource(Resource):
+    """Add a store-priced product (priced per size by the shop) to the cart."""
+
+    @require_cart_auth
+    @api.doc('add_store_item_to_cart')
+    def post(self):
+        data = request.get_json(silent=True)
+        session_id, session_error = _get_required_session_id()
+        if session_error:
+            return session_error
+        user_id = getattr(request, 'user_id', None)
+
+        if not isinstance(data, dict):
+            return error_response('Request body is required', 400)
+
+        product_result = validate_number_input(data.get('print_product_id'), min_value=1, integer_only=True)
+        if not product_result.is_valid:
+            return error_response('Invalid print_product_id', 400)
+        size_result = validate_number_input(data.get('size_id'), min_value=1, integer_only=True)
+        if not size_result.is_valid:
+            return error_response('Invalid size_id', 400)
+        quantity_result = validate_number_input(data.get('quantity', 1), min_value=1, max_value=100, integer_only=True)
+        if not quantity_result.is_valid:
+            return error_response('Invalid quantity', 400)
+
+        cart_service = get_cart_service()
+        cart_check = cart_service.get_cart(session_id)
+        if cart_check['success']:
+            if not _verify_cart_ownership(cart_check['cart']):
+                return error_response('Forbidden', 403, code='CART_OWNERSHIP_ERROR', category='authorization')
+        elif cart_check.get('error') != 'Cart not found':
+            return error_response('Forbidden', 403, code='CART_OWNERSHIP_ERROR', category='authorization')
+
+        result = cart_service.add_store_item_to_cart(
+            session_id=session_id,
+            print_product_id=int(product_result.sanitized_data),
+            size_id=int(size_result.sanitized_data),
+            quantity=int(quantity_result.sanitized_data),
+            user_id=user_id,
+        )
+        if result['success']:
+            return result['cart'], 201
+        return error_response(result['error'], 400, code='CART_ADD_ITEM_ERROR', category='business_logic')
+
+
 @api.route('/items/<int:cart_item_id>/quantity')
 @api.doc(security='Bearer')
 class UpdateQuantityResource(Resource):

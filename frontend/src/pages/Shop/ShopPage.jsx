@@ -12,6 +12,7 @@ import ProductCategoryList from "./components/ProductCategoryList";
 import ProductListHeader from "./components/ProductListHeader";
 import ProductTypeList from "./components/ProductTypeList";
 const ProductDetailPage = lazy(() => import('./components/ProductDetailPage'));
+const StoreProductDetailPage = lazy(() => import('./components/StoreProductDetailPage'));
 
 import { fetchEnabledPrintProductCategories } from '../../services/product_service';
 
@@ -108,12 +109,21 @@ const ShopPage = () => {
           {selectedProduct ? (
             // If a product is selected, display product detail page
             <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress /></Box>}>
-              <ProductDetailPage
-                key={selectedProduct.id}
-                product={selectedProduct}
-                onBack={handleBackToProducts}
-                categoryImage={selectedProductCategory?.image}
-              />
+              {selectedProduct.pricing_source === 'store' ? (
+                <StoreProductDetailPage
+                  key={selectedProduct.id}
+                  product={selectedProduct}
+                  onBack={handleBackToProducts}
+                  categoryImage={selectedProductCategory?.image}
+                />
+              ) : (
+                <ProductDetailPage
+                  key={selectedProduct.id}
+                  product={selectedProduct}
+                  onBack={handleBackToProducts}
+                  categoryImage={selectedProductCategory?.image}
+                />
+              )}
             </Suspense>
           ) : selectedProductCategory ? (
             // If a category is selected, display its product types

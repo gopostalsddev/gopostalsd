@@ -3,7 +3,7 @@ from .auth import (
     EmailVerificationToken, OAuthAccount, Address,
     UserStatus, AuthProvider
 )
-from .print_product import PrintProductCategory, PrintProductType, PrintProduct, Vendor
+from .print_product import PrintProductCategory, PrintProductType, PrintProduct, PrintProductSize, Vendor
 from .pricing import (
     ProductOption, ProductPricing, Cart, CartItem, 
     ShippingOption, ProductVariant, StoreCode, PricingPolicy
